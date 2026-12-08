@@ -1,5 +1,4 @@
 use std::{
-    cmp::Ordering,
     collections::{HashSet, VecDeque},
     sync::{Arc, mpsc},
     thread,
@@ -8,8 +7,9 @@ use std::{
 use noise::Perlin;
 
 use crate::{
-    GLOBAL_CONSTANTS::{CHUNK_SIZE, CHUNK_VOLUME, HEIGHT_SCALE},
+    global_constants::{CHUNK_SIZE, CHUNK_VOLUME, HEIGHT_SCALE},
     renderer::chunk_cache::{ChunkPos, within_chunk_distance},
+    renderer::cull_methods::frustum_culling::Frustum,
     renderer::packed_mesh::PackedMesh,
     world::{
         chunk::Chunk,
@@ -79,6 +79,7 @@ impl ChunkGeneration {
         &mut self,
         center: ChunkPos,
         render_distance: i32,
+        frustum: &Frustum,
         chunks: &mut ChunkManager,
     ) -> (Vec<(ChunkPos, PackedMesh)>, Vec<ChunkPos>) {
         let render_distance = render_distance.max(0);
@@ -119,7 +120,8 @@ impl ChunkGeneration {
             }
         }
 
-        self.schedule_meshes(chunks);
+        self.prioritize_pending_chunks(center, frustum);
+        self.schedule_meshes(chunks, center, frustum);
         self.schedule_chunks();
 
         (ready_meshes, removed_chunks)
@@ -156,7 +158,7 @@ impl ChunkGeneration {
             }
         }
 
-        let mut missing: Vec<_> = self
+        let missing: Vec<_> = self
             .desired_chunks
             .iter()
             .copied()
@@ -164,11 +166,6 @@ impl ChunkGeneration {
                 !chunks.contains(*position) && !self.generating_chunks.contains(position)
             })
             .collect();
-        missing.sort_by(|a, b| {
-            Self::distance_squared(*a, center)
-                .partial_cmp(&Self::distance_squared(*b, center))
-                .unwrap_or(Ordering::Equal)
-        });
         self.pending_chunks = missing.into();
 
         for &position in &self.desired_chunks {
@@ -231,8 +228,46 @@ impl ChunkGeneration {
         }
     }
 
-    fn schedule_meshes(&mut self, chunks: &ChunkManager) {
-        let candidates = std::mem::take(&mut self.mesh_candidates);
+    fn prioritize_pending_chunks(&mut self, center: ChunkPos, frustum: &Frustum) {
+        let mut pending: Vec<_> = self.pending_chunks.drain(..).collect();
+        pending.retain(|position| {
+            self.desired_chunks.contains(position)
+                && !self.generating_chunks.contains(position)
+        });
+        pending.sort_by(|a, b| {
+            self.chunk_priority(*b, frustum)
+                .cmp(&self.chunk_priority(*a, frustum))
+                .then_with(|| {
+                    Self::distance_squared(*a, center)
+                        .total_cmp(&Self::distance_squared(*b, center))
+                })
+        });
+        self.pending_chunks = pending.into();
+    }
+
+    fn chunk_priority(&self, position: ChunkPos, frustum: &Frustum) -> u8 {
+        if !self.is_visible(position) {
+            0
+        } else if frustum.intersects_chunk(position) {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn schedule_meshes(&mut self, chunks: &ChunkManager, center: ChunkPos, frustum: &Frustum) {
+        let mut candidates: Vec<_> = std::mem::take(&mut self.mesh_candidates)
+            .into_iter()
+            .collect();
+        candidates.sort_by(|a, b| {
+            frustum
+                .intersects_chunk(*b)
+                .cmp(&frustum.intersects_chunk(*a))
+                .then_with(|| {
+                    Self::distance_squared(*a, center)
+                        .total_cmp(&Self::distance_squared(*b, center))
+                })
+        });
 
         for position in candidates {
             if !self.is_visible(position)
@@ -269,7 +304,7 @@ impl ChunkGeneration {
                 let neighbors = std::array::from_fn(|index| {
                     mesh_input.neighbors[index].as_ref()
                 });
-                let mesh = chunk.generate_chunk_mesh_with_neighbors(neighbors);
+                let mesh = chunk.generate_chunk_mesh(neighbors);
                 let _ = result_sender.send(ChunkWorkResult::Meshed {
                     position,
                     mesh,

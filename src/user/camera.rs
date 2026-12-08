@@ -5,7 +5,7 @@ use macroquad::math::{ Vec3, vec3 };
 use macroquad::window::{ screen_width, screen_height };
 use macroquad::camera::{ Camera3D, Projection };
 
-use crate::GLOBAL_CONSTANTS::CHUNK_SIZE;
+use crate::global_constants::CHUNK_SIZE;
 use crate::user::setting::CameraSetting;
 
 pub struct Camera {

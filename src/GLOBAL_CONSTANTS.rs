@@ -16,4 +16,4 @@ pub const FACES: [[u8; 12]; 6] = [
     [0, 0, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0],
 ];
 
-pub const HEIGHT_SCALE: usize = 100;
+pub const HEIGHT_SCALE: usize = 120;

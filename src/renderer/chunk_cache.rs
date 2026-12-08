@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use miniquad::*;
 
+use super::cull_methods::frustum_culling::Frustum;
 use super::packed_mesh::{ PackedMesh, GpuPackedMesh };
 
 pub type ChunkPos = (i32, i32, i32);
@@ -37,12 +38,16 @@ impl ChunkGpuCache {
         renderer: &super::packed_renderer::PackedRenderer,
         mvp: [[f32; 4]; 4],
         center: ChunkPos,
-        render_distance: i32
+        render_distance: i32,
+        frustum: &Frustum,
     ) {
         renderer.begin(ctx);
 
         for (pos, mesh) in self.chunks.iter() {
             if !within_chunk_distance(*pos, center, render_distance) {
+                continue;
+            }
+            if !frustum.intersects_chunk(*pos) {
                 continue;
             }
             let chunk_pos = [pos.0 as f32, pos.1 as f32, pos.2 as f32, 0.0];
@@ -67,7 +72,5 @@ pub fn within_chunk_distance(position: ChunkPos, center: ChunkPos, distance: i32
     let dx = (position.0 as f64) - (center.0 as f64);
     let dz = (position.2 as f64) - (center.2 as f64);
     let distance = distance.max(0) as f64;
-
-    // Render distance is horizontal; changing altitude must not hide or unload terrain.
     dx.abs() <= distance && dz.abs() <= distance
 }

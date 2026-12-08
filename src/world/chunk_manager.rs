@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use crate::{
-    GLOBAL_CONSTANTS::CHUNK_VOLUME,
+    global_constants::CHUNK_VOLUME,
     renderer::chunk_cache::ChunkPos,
     renderer::packed_mesh::PackedMesh,
     world::chunk::Chunk,
@@ -81,6 +81,6 @@ impl ChunkManager {
             lod: 0,
             is_dirty: true,
         };
-        Some(chunk.generate_chunk_mesh_with_neighbors(neighbors))
+        Some(chunk.generate_chunk_mesh(neighbors))
     }
 }
